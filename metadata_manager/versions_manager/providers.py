@@ -33,6 +33,7 @@ DEFAULT_WHITELISTED_FORK_REMOTES = [
     ForkRemoteSpec(owner="rmackay9", repo="rmackay9-ardupilot"),
     ForkRemoteSpec(owner="shiv-tyagi", repo="ardupilot"),
     ForkRemoteSpec(owner="andyp1per", repo="ardupilot"),
+    ForkRemoteSpec(owner="davidbuzz", repo="ardupilot"),
 ]
 
 
