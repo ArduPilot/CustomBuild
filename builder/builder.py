@@ -4,6 +4,7 @@ from build_manager import (
 )
 import subprocess
 import os
+import re
 import shutil
 import logging
 import tarfile
@@ -41,6 +42,44 @@ def resolve_feature_defines(selected_labels, all_features):
     }
     disabled_defines = all_defines.difference(enabled_defines)
     return enabled_defines, disabled_defines, all_defines, unknown_labels
+
+
+# GNU ld reports a firmware that is too big for a memory region as:
+#   region `flash' overflowed by 1234 bytes
+REGION_OVERFLOW_RE = re.compile(
+    r"region [`'\"]?([\w.]+)['`\"]? overflowed by (\d+) bytes"
+)
+
+
+def memory_overflow_hint(build_log):
+    """
+    Explain a build that failed because the firmware does not fit in the
+    board's memory, which otherwise only shows up as a linker error.
+
+    Parameters:
+        build_log (str): Contents of the build log.
+
+    Returns:
+        str or None: A message for the user, or None if the log contains
+        no memory overflow.
+    """
+    overflows = {}
+    for region, size in REGION_OVERFLOW_RE.findall(build_log):
+        overflows[region] = max(overflows.get(region, 0), int(size))
+    if not overflows:
+        return None
+
+    flash = {r: n for r, n in overflows.items() if "flash" in r.lower()}
+    if flash:
+        what = "the board's flash memory"
+        size = max(flash.values())
+    else:
+        region, size = max(overflows.items(), key=lambda item: item[1])
+        what = f"the board's '{region}' memory region"
+    return (
+        f"BUILD FAILED: the firmware is {size} bytes too large for {what}. "
+        "Deselect some features and build again."
+    )
 
 
 class Builder:
@@ -469,6 +508,12 @@ class Builder:
                     shell=False,
                     timeout=CBS_BUILD_TIMEOUT_SEC,
                 )
+                build_log.flush()
+                with open(logpath, encoding="utf-8", errors="replace") as f:
+                    hint = memory_overflow_hint(f.read())
+                if hint:
+                    self.logger.info(f"Build {build_id}: {hint}")
+                    build_log.write(f"\n{hint}\n\n")
                 build_log.write("done build\n")
                 build_log.flush()
             except subprocess.TimeoutExpired:
